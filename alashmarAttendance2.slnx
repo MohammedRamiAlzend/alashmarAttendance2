@@ -1,3 +1,8 @@
 <Solution>
-  <Project Path="alashmarAttendance2/alashmarAttendance2.csproj" />
+  <Folder Name="/src/">
+    <Project Path="src/AttendanceSystem.Application/AttendanceSystem.Application.csproj" />
+    <Project Path="src/AttendanceSystem.Domain/AttendanceSystem.Domain.csproj" />
+    <Project Path="src/AttendanceSystem.Infrastructure/AttendanceSystem.Infrastructure.csproj" />
+    <Project Path="src/AttendanceSystem.Presentation/AttendanceSystem.Presentation.csproj" />
+  </Folder>
 </Solution>
