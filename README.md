@@ -17,6 +17,30 @@
 docker compose up --build
 ```
 
+## React Frontend (Views)
+تم إضافة مشروع React داخل `frontend` لعرض واجهات مرتبطة مباشرة بالـ Controllers:
+- Auth
+- Courses
+- Sessions
+- Attendance
+- Students
+
+### تشغيل الواجهة
+1. انسخ الإعدادات:
+   ```bash
+   cp frontend/.env.example frontend/.env
+   ```
+2. شغّل الواجهة:
+   ```bash
+   cd frontend
+   npm install
+   npm run dev
+   ```
+3. افتح المتصفح على:
+   - `http://localhost:5173`
+
+> تأكد أن الـ API يعمل على `http://localhost:5266` أو عدّل `VITE_API_BASE_URL` في `.env`.
+
 ## Seed Data
 - Admin: `admin@attendance.local` / `Admin@123`
 - Student: `student@attendance.local` / `Student@123`
