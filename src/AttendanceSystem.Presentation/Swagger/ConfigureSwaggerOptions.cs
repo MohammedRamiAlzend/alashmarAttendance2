@@ -32,10 +32,10 @@ public sealed class ConfigureSwaggerOptions(IApiVersionDescriptionProvider provi
             Description = "Input: Bearer {your JWT token}"
         });
 
-        options.AddSecurityRequirement(_ => new OpenApiSecurityRequirement
+        options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
         {
             {
-                new OpenApiSecuritySchemeReference("Bearer", null, null),
+                new OpenApiSecuritySchemeReference("Bearer", document, "#/components/securitySchemes/Bearer"),
                 []
             }
         });
