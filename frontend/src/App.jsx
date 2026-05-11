@@ -1,360 +1,236 @@
 import { useMemo, useState } from 'react';
-import { API_BASE_URL, apiRequest } from './apiClient';
+import { apiRequest } from './apiClient';
+import { LoginPage } from './pages/LoginPage';
+import { ScanPage } from './pages/ScanPage';
+import { AdminDashboard } from './pages/AdminDashboard';
 import './App.css';
 
-const initialSessionForm = {
-  title: '',
-  courseId: '',
-  startTime: '',
-  endTime: '',
-  qrExpiryMinutes: 30,
-};
-
-const roleClaimKeys = [
+const ROLE_CLAIM_KEYS = [
   'role',
   'roles',
   'http://schemas.microsoft.com/ws/2008/06/identity/claims/role',
 ];
 
 function parseJwt(token) {
-  if (!token) {
-    return null;
-  }
-
+  if (!token) return null;
   try {
-    const payload = token.split('.')[1];
-    if (!payload) {
-      return null;
-    }
-
-    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const base64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
     const json = decodeURIComponent(
       atob(base64)
         .split('')
-        .map((char) => `%${`00${char.charCodeAt(0).toString(16)}`.slice(-2)}`)
+        .map((c) => `%${`00${c.charCodeAt(0).toString(16)}`.slice(-2)}`)
         .join(''),
     );
-
     return JSON.parse(json);
   } catch {
     return null;
   }
 }
 
-function extractRole(claims) {
-  if (!claims) {
-    return null;
+function extractClaim(claims, keys) {
+  if (!claims) return null;
+  for (const key of keys) {
+    const v = claims[key];
+    if (Array.isArray(v) && v.length) return v[0];
+    if (typeof v === 'string' && v) return v;
   }
-
-  for (const key of roleClaimKeys) {
-    const value = claims[key];
-    if (Array.isArray(value) && value.length > 0) {
-      return value[0];
-    }
-
-    if (typeof value === 'string' && value.length > 0) {
-      return value;
-    }
-  }
-
   return null;
 }
 
-function App() {
-  const [message, setMessage] = useState('Ready');
+export default function App() {
   const [token, setToken] = useState('');
   const [refreshToken, setRefreshToken] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const [loginForm, setLoginForm] = useState({ email: '', password: '' });
-  const [registerForm, setRegisterForm] = useState({ userName: '', email: '', password: '', role: 'Student' });
-
-  const [courses, setCourses] = useState([]);
-  const [courseForm, setCourseForm] = useState({ title: '', description: '' });
-  const [courseId, setCourseId] = useState('');
-
-  const [sessions, setSessions] = useState([]);
-  const [sessionForm, setSessionForm] = useState(initialSessionForm);
-  const [sessionId, setSessionId] = useState('');
-
-  const [attendanceQrToken, setAttendanceQrToken] = useState('');
-  const [attendanceSessionId, setAttendanceSessionId] = useState('');
-  const [attendanceStudentId, setAttendanceStudentId] = useState('');
-
-  const [students, setStudents] = useState([]);
-  const [studentForm, setStudentForm] = useState({ userName: '', email: '', password: '' });
-
-  const authHeaders = useMemo(() => ({ token }), [token]);
   const claims = useMemo(() => parseJwt(token), [token]);
-  const role = useMemo(() => extractRole(claims), [claims]);
-  const activePage = !token ? 'login' : role === 'Admin' ? 'admin' : role === 'Student' ? 'scan' : 'login';
+  const role = useMemo(() => extractClaim(claims, ROLE_CLAIM_KEYS), [claims]);
+  const userName = useMemo(
+    () =>
+      extractClaim(claims, [
+        'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name',
+        'unique_name',
+        'name',
+      ]) ??
+      extractClaim(claims, ['email', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress']) ??
+      'User',
+    [claims],
+  );
+  const userId = useMemo(
+    () =>
+      extractClaim(claims, [
+        'sub',
+        'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier',
+      ]),
+    [claims],
+  );
 
-  const run = async (action) => {
+  const auth = (headers) => ({ token, ...headers });
+
+  /* ── auth handlers ── */
+  const handleLogin = async (form) => {
+    setAuthError('');
+    setLoading(true);
     try {
-      setMessage('Loading...');
-      await action();
-    } catch (error) {
-      setMessage(error.message);
+      const res = await apiRequest('/api/v1/auth/login', { method: 'POST', body: form });
+      setToken(res.data.accessToken);
+      setRefreshToken(res.data.refreshToken);
+    } catch (e) {
+      setAuthError(e.message);
+    } finally {
+      setLoading(false);
     }
   };
 
-  const requireRole = (requiredRole, action) =>
-    run(async () => {
-      if (role !== requiredRole) {
-        throw new Error(`${requiredRole} access only.`);
-      }
+  const handleRegister = async (form) => {
+    setAuthError('');
+    setLoading(true);
+    try {
+      const res = await apiRequest('/api/v1/auth/register', { method: 'POST', body: form });
+      setToken(res.data.accessToken);
+      setRefreshToken(res.data.refreshToken);
+    } catch (e) {
+      setAuthError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-      await action();
+  const handleLogout = async () => {
+    try {
+      if (token) await apiRequest('/api/v1/auth/logout', { method: 'POST', token });
+    } catch {
+      // ignore
+    }
+    setToken('');
+    setRefreshToken('');
+    setAuthError('');
+  };
+
+  const handleScan = async (qrToken) => {
+    const res = await apiRequest('/api/v1/attendance/scan', {
+      method: 'POST',
+      body: { qrToken },
+      token,
     });
+    return `${res.message} at ${res.data.attendedAt}`;
+  };
 
-  const login = () =>
-    run(async () => {
-      const response = await apiRequest('/api/v1/auth/login', { method: 'POST', body: loginForm });
-      setToken(response.data.accessToken);
-      setRefreshToken(response.data.refreshToken);
-      setMessage(response.message);
-    });
+  /* ── admin api object ── */
+  const adminApi = {
+    // courses
+    loadCourses: async () => {
+      const res = await apiRequest('/api/v1/courses?pageNumber=1&pageSize=100', auth());
+      return res.data.items;
+    },
+    createCourse: async (form) => {
+      await apiRequest('/api/v1/courses', { method: 'POST', body: form, ...auth() });
+    },
+    updateCourse: async (id, form) => {
+      await apiRequest(`/api/v1/courses/${id}`, { method: 'PUT', body: form, ...auth() });
+    },
+    deleteCourse: async (id) => {
+      await apiRequest(`/api/v1/courses/${id}`, { method: 'DELETE', ...auth() });
+    },
 
-  const register = () =>
-    run(async () => {
-      const response = await apiRequest('/api/v1/auth/register', { method: 'POST', body: registerForm });
-      setToken(response.data.accessToken);
-      setRefreshToken(response.data.refreshToken);
-      setMessage(response.message);
-    });
+    // sessions
+    loadSessions: async (courseId) => {
+      const q = courseId ? `?courseId=${courseId}&pageNumber=1&pageSize=100` : '?pageNumber=1&pageSize=100';
+      const res = await apiRequest(`/api/v1/sessions${q}`, auth());
+      return res.data.items;
+    },
+    createSession: async (form) => {
+      await apiRequest('/api/v1/sessions', { method: 'POST', body: form, ...auth() });
+    },
+    updateSession: async (id, form) => {
+      await apiRequest(`/api/v1/sessions/${id}`, { method: 'PUT', body: form, ...auth() });
+    },
+    deleteSession: async (id) => {
+      await apiRequest(`/api/v1/sessions/${id}`, { method: 'DELETE', ...auth() });
+    },
+    getSessionQr: async (id) => {
+      const res = await apiRequest(`/api/v1/sessions/${id}/qr`, auth());
+      return res.data;
+    },
+    regenerateQr: async (id) => {
+      await apiRequest(`/api/v1/sessions/${id}/regenerate-qr?qrExpiryMinutes=30`, { method: 'POST', ...auth() });
+    },
 
-  const refresh = () =>
-    run(async () => {
-      const response = await apiRequest('/api/v1/auth/refresh-token', {
-        method: 'POST',
-        body: { refreshToken },
-      });
-      setToken(response.data.accessToken);
-      setRefreshToken(response.data.refreshToken);
-      setMessage(response.message);
-    });
+    // attendance
+    getAttendanceBySession: async (sessionId) => {
+      const res = await apiRequest(`/api/v1/attendance/session/${sessionId}`, auth());
+      return res.data;
+    },
+    getAttendanceByStudent: async (studentId) => {
+      const res = await apiRequest(`/api/v1/attendance/student/${studentId}`, auth());
+      return res.data;
+    },
 
-  const logout = () =>
-    run(async () => {
-      if (token) {
-        await apiRequest('/api/v1/auth/logout', { method: 'POST', ...authHeaders });
-      }
+    // students
+    loadStudents: async () => {
+      const res = await apiRequest('/api/v1/students?pageNumber=1&pageSize=100', auth());
+      return res.data.items;
+    },
+    createStudent: async (form) => {
+      await apiRequest('/api/v1/students', { method: 'POST', body: form, ...auth() });
+    },
+    updateStudent: async (id, form) => {
+      await apiRequest(`/api/v1/students/${id}`, { method: 'PUT', body: form, ...auth() });
+    },
+    deleteStudent: async (id) => {
+      await apiRequest(`/api/v1/students/${id}`, { method: 'DELETE', ...auth() });
+    },
+  };
 
-      setToken('');
-      setRefreshToken('');
-      setCourses([]);
-      setSessions([]);
-      setStudents([]);
-      setMessage('Logout successful');
-    });
+  /* ── student api object ── */
+  const studentApi = {
+    getAttendanceByStudent: async (studentId) => {
+      const res = await apiRequest(`/api/v1/attendance/student/${studentId}`, auth());
+      return res.data;
+    },
+  };
 
-  const loadCourses = () =>
-    requireRole('Admin', async () => {
-      const response = await apiRequest('/api/v1/courses?pageNumber=1&pageSize=50', authHeaders);
-      setCourses(response.data.items ?? []);
-      setMessage('Courses loaded');
-    });
+  /* ── routing ── */
+  if (!token) {
+    return (
+      <LoginPage
+        onLogin={handleLogin}
+        onRegister={handleRegister}
+        error={authError}
+        loading={loading}
+      />
+    );
+  }
 
-  const createCourse = () =>
-    requireRole('Admin', async () => {
-      const response = await apiRequest('/api/v1/courses', { method: 'POST', body: courseForm, ...authHeaders });
-      setCourseForm({ title: '', description: '' });
-      setMessage(response.message);
-      await loadCourses();
-    });
+  if (role === 'Student') {
+    return (
+      <ScanPage
+        userName={userName}
+        userId={userId}
+        onScan={handleScan}
+        onLogout={handleLogout}
+        apiHandlers={studentApi}
+      />
+    );
+  }
 
-  const loadSessions = () =>
-    run(async () => {
-      if (!token) {
-        throw new Error('Login first.');
-      }
+  if (role === 'Admin') {
+    return (
+      <AdminDashboard
+        userName={userName}
+        onLogout={handleLogout}
+        api={adminApi}
+      />
+    );
+  }
 
-      const query = courseId ? `?courseId=${courseId}&pageNumber=1&pageSize=50` : '?pageNumber=1&pageSize=50';
-      const response = await apiRequest(`/api/v1/sessions${query}`, authHeaders);
-      setSessions(response.data.items ?? []);
-      setMessage('Sessions loaded');
-    });
-
-  const createSession = () =>
-    requireRole('Admin', async () => {
-      const payload = {
-        ...sessionForm,
-        startTime: new Date(sessionForm.startTime).toISOString(),
-        endTime: new Date(sessionForm.endTime).toISOString(),
-      };
-      const response = await apiRequest('/api/v1/sessions', { method: 'POST', body: payload, ...authHeaders });
-      setSessionForm(initialSessionForm);
-      setMessage(response.message);
-      await loadSessions();
-    });
-
-  const getSessionQr = () =>
-    requireRole('Admin', async () => {
-      const response = await apiRequest(`/api/v1/sessions/${sessionId}/qr`, authHeaders);
-      setMessage(`QR token: ${response.data.qrToken}`);
-    });
-
-  const regenerateQr = () =>
-    requireRole('Admin', async () => {
-      const response = await apiRequest(`/api/v1/sessions/${sessionId}/regenerate-qr?qrExpiryMinutes=30`, {
-        method: 'POST',
-        ...authHeaders,
-      });
-      setMessage(response.message);
-    });
-
-  const scanAttendance = () =>
-    requireRole('Student', async () => {
-      const response = await apiRequest('/api/v1/attendance/scan', {
-        method: 'POST',
-        body: { qrToken: attendanceQrToken },
-        ...authHeaders,
-      });
-      setMessage(`${response.message} at ${response.data.attendedAt}`);
-    });
-
-  const getAttendanceBySession = () =>
-    requireRole('Admin', async () => {
-      const response = await apiRequest(`/api/v1/attendance/session/${attendanceSessionId}`, authHeaders);
-      setMessage(`Attendance records for session: ${response.data.length}`);
-    });
-
-  const getAttendanceByStudent = () =>
-    requireRole('Admin', async () => {
-      const response = await apiRequest(`/api/v1/attendance/student/${attendanceStudentId}`, authHeaders);
-      setMessage(`Attendance records for student: ${response.data.length}`);
-    });
-
-  const loadStudents = () =>
-    requireRole('Admin', async () => {
-      const response = await apiRequest('/api/v1/students?pageNumber=1&pageSize=50', authHeaders);
-      setStudents(response.data.items ?? []);
-      setMessage('Students loaded');
-    });
-
-  const createStudent = () =>
-    requireRole('Admin', async () => {
-      const response = await apiRequest('/api/v1/students', {
-        method: 'POST',
-        body: studentForm,
-        ...authHeaders,
-      });
-      setStudentForm({ userName: '', email: '', password: '' });
-      setMessage(response.message);
-      await loadStudents();
-    });
-
+  // Fallback: unknown role – show logout option
   return (
-    <main className="container">
-      <header className="header">
-        <h1>Attendance System</h1>
-        <p>API Base URL: {API_BASE_URL}</p>
-        <p className="status">{token ? `Logged in as ${role ?? 'Unknown'}` : 'Logged out'}</p>
-        <p className="message">{message}</p>
-      </header>
-
-      {!token && (
-        <section>
-          <h2>Login</h2>
-          <div className="grid">
-            <input placeholder="Email" value={loginForm.email} onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })} />
-            <input placeholder="Password" type="password" value={loginForm.password} onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })} />
-            <button onClick={login}>Login</button>
-          </div>
-
-          <h3>Register</h3>
-          <div className="grid">
-            <input placeholder="User Name" value={registerForm.userName} onChange={(e) => setRegisterForm({ ...registerForm, userName: e.target.value })} />
-            <input placeholder="Email" value={registerForm.email} onChange={(e) => setRegisterForm({ ...registerForm, email: e.target.value })} />
-            <input placeholder="Password" type="password" value={registerForm.password} onChange={(e) => setRegisterForm({ ...registerForm, password: e.target.value })} />
-            <select value={registerForm.role} onChange={(e) => setRegisterForm({ ...registerForm, role: e.target.value })}>
-              <option value="Student">Student</option>
-              <option value="Admin">Admin</option>
-            </select>
-            <button onClick={register}>Register</button>
-          </div>
-        </section>
-      )}
-
-      {token && (
-        <>
-          <section>
-            <div className="toolbar">
-              <button onClick={refresh}>Refresh Token</button>
-              <button onClick={logout}>Logout</button>
-            </div>
-          </section>
-
-          {activePage === 'scan' && role === 'Student' && (
-            <section>
-              <h2>Scan Attendance</h2>
-              <div className="grid">
-                <input placeholder="QR Token" value={attendanceQrToken} onChange={(e) => setAttendanceQrToken(e.target.value)} />
-                <button onClick={scanAttendance}>Scan</button>
-              </div>
-            </section>
-          )}
-
-          {activePage === 'admin' && role === 'Admin' && (
-            <>
-              <section>
-                <h2>Courses</h2>
-                <div className="grid">
-                  <input placeholder="Title" value={courseForm.title} onChange={(e) => setCourseForm({ ...courseForm, title: e.target.value })} />
-                  <input placeholder="Description" value={courseForm.description} onChange={(e) => setCourseForm({ ...courseForm, description: e.target.value })} />
-                  <button onClick={createCourse}>Create Course</button>
-                  <button onClick={loadCourses}>Load Courses</button>
-                </div>
-                <ul>{courses.map((course) => <li key={course.id}>{course.title} ({course.id})</li>)}</ul>
-              </section>
-
-              <section>
-                <h2>Sessions</h2>
-                <div className="grid">
-                  <input placeholder="Course Id (for filter)" value={courseId} onChange={(e) => setCourseId(e.target.value)} />
-                  <button onClick={loadSessions}>Load Sessions</button>
-                </div>
-                <div className="grid">
-                  <input placeholder="Title" value={sessionForm.title} onChange={(e) => setSessionForm({ ...sessionForm, title: e.target.value })} />
-                  <input placeholder="Course Id" value={sessionForm.courseId} onChange={(e) => setSessionForm({ ...sessionForm, courseId: e.target.value })} />
-                  <input type="datetime-local" value={sessionForm.startTime} onChange={(e) => setSessionForm({ ...sessionForm, startTime: e.target.value })} />
-                  <input type="datetime-local" value={sessionForm.endTime} onChange={(e) => setSessionForm({ ...sessionForm, endTime: e.target.value })} />
-                  <button onClick={createSession}>Create Session</button>
-                </div>
-                <div className="grid">
-                  <input placeholder="Session Id" value={sessionId} onChange={(e) => setSessionId(e.target.value)} />
-                  <button onClick={getSessionQr}>Get QR</button>
-                  <button onClick={regenerateQr}>Regenerate QR</button>
-                </div>
-                <ul>{sessions.map((session) => <li key={session.id}>{session.title} ({session.id})</li>)}</ul>
-              </section>
-
-              <section>
-                <h2>Attendance Reports</h2>
-                <div className="grid">
-                  <input placeholder="Session Id" value={attendanceSessionId} onChange={(e) => setAttendanceSessionId(e.target.value)} />
-                  <button onClick={getAttendanceBySession}>Get By Session</button>
-                  <input placeholder="Student Id" value={attendanceStudentId} onChange={(e) => setAttendanceStudentId(e.target.value)} />
-                  <button onClick={getAttendanceByStudent}>Get By Student</button>
-                </div>
-              </section>
-
-              <section>
-                <h2>Students</h2>
-                <div className="grid">
-                  <input placeholder="User Name" value={studentForm.userName} onChange={(e) => setStudentForm({ ...studentForm, userName: e.target.value })} />
-                  <input placeholder="Email" value={studentForm.email} onChange={(e) => setStudentForm({ ...studentForm, email: e.target.value })} />
-                  <input placeholder="Password" type="password" value={studentForm.password} onChange={(e) => setStudentForm({ ...studentForm, password: e.target.value })} />
-                  <button onClick={createStudent}>Create Student</button>
-                  <button onClick={loadStudents}>Load Students</button>
-                </div>
-                <ul>{students.map((student) => <li key={student.id}>{student.userName} - {student.email}</li>)}</ul>
-              </section>
-            </>
-          )}
-        </>
-      )}
-    </main>
+    <div className="auth-page">
+      <div className="auth-card">
+        <p>Logged in, but role &quot;{role}&quot; is not recognised.</p>
+        <button type="button" className="btn btn-primary btn-full" onClick={handleLogout}>Logout</button>
+      </div>
+    </div>
   );
 }
-
-export default App;
