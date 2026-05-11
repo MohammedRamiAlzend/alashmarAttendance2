@@ -4,8 +4,6 @@ using AttendanceSystem.Application.Interfaces;
 using AttendanceSystem.Domain.Constants;
 using AttendanceSystem.Domain.Entities;
 using AttendanceSystem.Domain.Exceptions;
-using AutoMapper;
-using AutoMapper.QueryableExtensions;
 using MediatR;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -83,7 +81,7 @@ public sealed class LogoutHandler(UserManager<AppUser> userManager, IApplication
     }
 }
 
-public sealed class GetCoursesHandler(IApplicationDbContext dbContext, IMapper mapper) : IRequestHandler<GetCoursesQuery, ApiResponse<PagedResult<CourseDto>>>
+public sealed class GetCoursesHandler(IApplicationDbContext dbContext) : IRequestHandler<GetCoursesQuery, ApiResponse<PagedResult<CourseDto>>>
 {
     public async Task<ApiResponse<PagedResult<CourseDto>>> Handle(GetCoursesQuery request, CancellationToken cancellationToken)
     {
@@ -95,34 +93,36 @@ public sealed class GetCoursesHandler(IApplicationDbContext dbContext, IMapper m
             _ => request.Parameters.Desc ? query.OrderByDescending(x => x.CreatedAt) : query.OrderBy(x => x.CreatedAt)
         };
         var total = await query.CountAsync(cancellationToken);
-        var items = await query.Skip((request.Parameters.PageNumber - 1) * request.Parameters.PageSize).Take(request.Parameters.PageSize)
-            .ProjectTo<CourseDto>(mapper.ConfigurationProvider).ToListAsync(cancellationToken);
+        var entities = await query.Skip((request.Parameters.PageNumber - 1) * request.Parameters.PageSize)
+            .Take(request.Parameters.PageSize)
+            .ToListAsync(cancellationToken);
+        var items = entities.Select(x => x.ToDto()).ToList();
         return ApiResponse<PagedResult<CourseDto>>.Ok(new PagedResult<CourseDto>(items, request.Parameters.PageNumber, request.Parameters.PageSize, total));
     }
 }
 
-public sealed class GetCourseByIdHandler(IApplicationDbContext dbContext, IMapper mapper) : IRequestHandler<GetCourseByIdQuery, ApiResponse<CourseDto>>
+public sealed class GetCourseByIdHandler(IApplicationDbContext dbContext) : IRequestHandler<GetCourseByIdQuery, ApiResponse<CourseDto>>
 {
     public async Task<ApiResponse<CourseDto>> Handle(GetCourseByIdQuery request, CancellationToken cancellationToken)
     {
         var entity = await dbContext.Courses.AsNoTracking().FirstOrDefaultAsync(x => x.Id == request.Id, cancellationToken)
             ?? throw new NotFoundException("Course", request.Id);
-        return ApiResponse<CourseDto>.Ok(mapper.Map<CourseDto>(entity));
+        return ApiResponse<CourseDto>.Ok(entity.ToDto());
     }
 }
 
-public sealed class CreateCourseHandler(IApplicationDbContext dbContext, IMapper mapper) : IRequestHandler<CreateCourseCommand, ApiResponse<CourseDto>>
+public sealed class CreateCourseHandler(IApplicationDbContext dbContext) : IRequestHandler<CreateCourseCommand, ApiResponse<CourseDto>>
 {
     public async Task<ApiResponse<CourseDto>> Handle(CreateCourseCommand request, CancellationToken cancellationToken)
     {
         var entity = new Course { Title = request.Request.Title, Description = request.Request.Description };
         dbContext.Courses.Add(entity);
         await dbContext.SaveChangesAsync(cancellationToken);
-        return ApiResponse<CourseDto>.Ok(mapper.Map<CourseDto>(entity), "Course created");
+        return ApiResponse<CourseDto>.Ok(entity.ToDto(), "Course created");
     }
 }
 
-public sealed class UpdateCourseHandler(IApplicationDbContext dbContext, IMapper mapper) : IRequestHandler<UpdateCourseCommand, ApiResponse<CourseDto>>
+public sealed class UpdateCourseHandler(IApplicationDbContext dbContext) : IRequestHandler<UpdateCourseCommand, ApiResponse<CourseDto>>
 {
     public async Task<ApiResponse<CourseDto>> Handle(UpdateCourseCommand request, CancellationToken cancellationToken)
     {
@@ -130,7 +130,7 @@ public sealed class UpdateCourseHandler(IApplicationDbContext dbContext, IMapper
         entity.Title = request.Request.Title;
         entity.Description = request.Request.Description;
         await dbContext.SaveChangesAsync(cancellationToken);
-        return ApiResponse<CourseDto>.Ok(mapper.Map<CourseDto>(entity), "Course updated");
+        return ApiResponse<CourseDto>.Ok(entity.ToDto(), "Course updated");
     }
 }
 
@@ -145,7 +145,7 @@ public sealed class DeleteCourseHandler(IApplicationDbContext dbContext) : IRequ
     }
 }
 
-public sealed class GetSessionsHandler(IApplicationDbContext dbContext, IMapper mapper) : IRequestHandler<GetSessionsQuery, ApiResponse<PagedResult<SessionDto>>>
+public sealed class GetSessionsHandler(IApplicationDbContext dbContext) : IRequestHandler<GetSessionsQuery, ApiResponse<PagedResult<SessionDto>>>
 {
     public async Task<ApiResponse<PagedResult<SessionDto>>> Handle(GetSessionsQuery request, CancellationToken cancellationToken)
     {
@@ -158,22 +158,24 @@ public sealed class GetSessionsHandler(IApplicationDbContext dbContext, IMapper 
             _ => request.Parameters.Desc ? query.OrderByDescending(x => x.StartTime) : query.OrderBy(x => x.StartTime)
         };
         var total = await query.CountAsync(cancellationToken);
-        var items = await query.Skip((request.Parameters.PageNumber - 1) * request.Parameters.PageSize).Take(request.Parameters.PageSize)
-            .ProjectTo<SessionDto>(mapper.ConfigurationProvider).ToListAsync(cancellationToken);
+        var entities = await query.Skip((request.Parameters.PageNumber - 1) * request.Parameters.PageSize)
+            .Take(request.Parameters.PageSize)
+            .ToListAsync(cancellationToken);
+        var items = entities.Select(x => x.ToDto()).ToList();
         return ApiResponse<PagedResult<SessionDto>>.Ok(new PagedResult<SessionDto>(items, request.Parameters.PageNumber, request.Parameters.PageSize, total));
     }
 }
 
-public sealed class GetSessionByIdHandler(IApplicationDbContext dbContext, IMapper mapper) : IRequestHandler<GetSessionByIdQuery, ApiResponse<SessionDto>>
+public sealed class GetSessionByIdHandler(IApplicationDbContext dbContext) : IRequestHandler<GetSessionByIdQuery, ApiResponse<SessionDto>>
 {
     public async Task<ApiResponse<SessionDto>> Handle(GetSessionByIdQuery request, CancellationToken cancellationToken)
     {
         var entity = await dbContext.Sessions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == request.Id, cancellationToken) ?? throw new NotFoundException("Session", request.Id);
-        return ApiResponse<SessionDto>.Ok(mapper.Map<SessionDto>(entity));
+        return ApiResponse<SessionDto>.Ok(entity.ToDto());
     }
 }
 
-public sealed class CreateSessionHandler(IApplicationDbContext dbContext, IMapper mapper, IQrCodeService qrCodeService) : IRequestHandler<CreateSessionCommand, ApiResponse<SessionDto>>
+public sealed class CreateSessionHandler(IApplicationDbContext dbContext, IQrCodeService qrCodeService) : IRequestHandler<CreateSessionCommand, ApiResponse<SessionDto>>
 {
     public async Task<ApiResponse<SessionDto>> Handle(CreateSessionCommand request, CancellationToken cancellationToken)
     {
@@ -189,11 +191,11 @@ public sealed class CreateSessionHandler(IApplicationDbContext dbContext, IMappe
         };
         dbContext.Sessions.Add(entity);
         await dbContext.SaveChangesAsync(cancellationToken);
-        return ApiResponse<SessionDto>.Ok(mapper.Map<SessionDto>(entity), "Session created");
+        return ApiResponse<SessionDto>.Ok(entity.ToDto(), "Session created");
     }
 }
 
-public sealed class UpdateSessionHandler(IApplicationDbContext dbContext, IMapper mapper) : IRequestHandler<UpdateSessionCommand, ApiResponse<SessionDto>>
+public sealed class UpdateSessionHandler(IApplicationDbContext dbContext) : IRequestHandler<UpdateSessionCommand, ApiResponse<SessionDto>>
 {
     public async Task<ApiResponse<SessionDto>> Handle(UpdateSessionCommand request, CancellationToken cancellationToken)
     {
@@ -203,7 +205,7 @@ public sealed class UpdateSessionHandler(IApplicationDbContext dbContext, IMappe
         entity.EndTime = request.Request.EndTime;
         entity.QrExpiresAt = DateTimeOffset.UtcNow.AddMinutes(request.Request.QrExpiryMinutes);
         await dbContext.SaveChangesAsync(cancellationToken);
-        return ApiResponse<SessionDto>.Ok(mapper.Map<SessionDto>(entity), "Session updated");
+        return ApiResponse<SessionDto>.Ok(entity.ToDto(), "Session updated");
     }
 }
 
@@ -256,25 +258,31 @@ public sealed class ScanAttendanceHandler(IApplicationDbContext dbContext, ICurr
     }
 }
 
-public sealed class GetAttendanceBySessionHandler(IApplicationDbContext dbContext, IMapper mapper) : IRequestHandler<GetAttendanceBySessionQuery, ApiResponse<IReadOnlyCollection<AttendanceDto>>>
+public sealed class GetAttendanceBySessionHandler(IApplicationDbContext dbContext) : IRequestHandler<GetAttendanceBySessionQuery, ApiResponse<IReadOnlyCollection<AttendanceDto>>>
 {
     public async Task<ApiResponse<IReadOnlyCollection<AttendanceDto>>> Handle(GetAttendanceBySessionQuery request, CancellationToken cancellationToken)
     {
-        var items = await dbContext.Attendances.AsNoTracking().Where(x => x.SessionId == request.SessionId).ProjectTo<AttendanceDto>(mapper.ConfigurationProvider).ToListAsync(cancellationToken);
+        var entities = await dbContext.Attendances.AsNoTracking()
+            .Where(x => x.SessionId == request.SessionId)
+            .ToListAsync(cancellationToken);
+        var items = entities.Select(x => x.ToDto()).ToList();
         return ApiResponse<IReadOnlyCollection<AttendanceDto>>.Ok(items);
     }
 }
 
-public sealed class GetAttendanceByStudentHandler(IApplicationDbContext dbContext, IMapper mapper) : IRequestHandler<GetAttendanceByStudentQuery, ApiResponse<IReadOnlyCollection<AttendanceDto>>>
+public sealed class GetAttendanceByStudentHandler(IApplicationDbContext dbContext) : IRequestHandler<GetAttendanceByStudentQuery, ApiResponse<IReadOnlyCollection<AttendanceDto>>>
 {
     public async Task<ApiResponse<IReadOnlyCollection<AttendanceDto>>> Handle(GetAttendanceByStudentQuery request, CancellationToken cancellationToken)
     {
-        var items = await dbContext.Attendances.AsNoTracking().Where(x => x.StudentId == request.StudentId).ProjectTo<AttendanceDto>(mapper.ConfigurationProvider).ToListAsync(cancellationToken);
+        var entities = await dbContext.Attendances.AsNoTracking()
+            .Where(x => x.StudentId == request.StudentId)
+            .ToListAsync(cancellationToken);
+        var items = entities.Select(x => x.ToDto()).ToList();
         return ApiResponse<IReadOnlyCollection<AttendanceDto>>.Ok(items);
     }
 }
 
-public sealed class GetStudentsHandler(UserManager<AppUser> userManager, IMapper mapper) : IRequestHandler<GetStudentsQuery, ApiResponse<PagedResult<StudentDto>>>
+public sealed class GetStudentsHandler(UserManager<AppUser> userManager) : IRequestHandler<GetStudentsQuery, ApiResponse<PagedResult<StudentDto>>>
 {
     public async Task<ApiResponse<PagedResult<StudentDto>>> Handle(GetStudentsQuery request, CancellationToken cancellationToken)
     {
@@ -287,22 +295,25 @@ public sealed class GetStudentsHandler(UserManager<AppUser> userManager, IMapper
             _ => request.Parameters.Desc ? query.OrderByDescending(x => x.UserName) : query.OrderBy(x => x.UserName)
         };
         var total = query.Count();
-        var items = query.Skip((request.Parameters.PageNumber - 1) * request.Parameters.PageSize).Take(request.Parameters.PageSize).Select(mapper.Map<StudentDto>).ToList();
+        var items = query.Skip((request.Parameters.PageNumber - 1) * request.Parameters.PageSize)
+            .Take(request.Parameters.PageSize)
+            .Select(x => x.ToDto())
+            .ToList();
         return ApiResponse<PagedResult<StudentDto>>.Ok(new PagedResult<StudentDto>(items, request.Parameters.PageNumber, request.Parameters.PageSize, total));
     }
 }
 
-public sealed class GetStudentByIdHandler(UserManager<AppUser> userManager, IMapper mapper) : IRequestHandler<GetStudentByIdQuery, ApiResponse<StudentDto>>
+public sealed class GetStudentByIdHandler(UserManager<AppUser> userManager) : IRequestHandler<GetStudentByIdQuery, ApiResponse<StudentDto>>
 {
     public async Task<ApiResponse<StudentDto>> Handle(GetStudentByIdQuery request, CancellationToken cancellationToken)
     {
         var user = await userManager.FindByIdAsync(request.Id.ToString()) ?? throw new NotFoundException("Student", request.Id);
         if (!await userManager.IsInRoleAsync(user, RoleConstants.Student)) throw new NotFoundException("Student", request.Id);
-        return ApiResponse<StudentDto>.Ok(mapper.Map<StudentDto>(user));
+        return ApiResponse<StudentDto>.Ok(user.ToDto());
     }
 }
 
-public sealed class CreateStudentHandler(UserManager<AppUser> userManager, IMapper mapper) : IRequestHandler<CreateStudentCommand, ApiResponse<StudentDto>>
+public sealed class CreateStudentHandler(UserManager<AppUser> userManager) : IRequestHandler<CreateStudentCommand, ApiResponse<StudentDto>>
 {
     public async Task<ApiResponse<StudentDto>> Handle(CreateStudentCommand request, CancellationToken cancellationToken)
     {
@@ -310,11 +321,11 @@ public sealed class CreateStudentHandler(UserManager<AppUser> userManager, IMapp
         var result = await userManager.CreateAsync(student, request.Request.Password);
         if (!result.Succeeded) throw new DomainException(string.Join("; ", result.Errors.Select(x => x.Description)));
         await userManager.AddToRoleAsync(student, RoleConstants.Student);
-        return ApiResponse<StudentDto>.Ok(mapper.Map<StudentDto>(student), "Student created");
+        return ApiResponse<StudentDto>.Ok(student.ToDto(), "Student created");
     }
 }
 
-public sealed class UpdateStudentHandler(UserManager<AppUser> userManager, IMapper mapper) : IRequestHandler<UpdateStudentCommand, ApiResponse<StudentDto>>
+public sealed class UpdateStudentHandler(UserManager<AppUser> userManager) : IRequestHandler<UpdateStudentCommand, ApiResponse<StudentDto>>
 {
     public async Task<ApiResponse<StudentDto>> Handle(UpdateStudentCommand request, CancellationToken cancellationToken)
     {
@@ -323,7 +334,7 @@ public sealed class UpdateStudentHandler(UserManager<AppUser> userManager, IMapp
         user.Email = request.Request.Email;
         var result = await userManager.UpdateAsync(user);
         if (!result.Succeeded) throw new DomainException(string.Join("; ", result.Errors.Select(x => x.Description)));
-        return ApiResponse<StudentDto>.Ok(mapper.Map<StudentDto>(user), "Student updated");
+        return ApiResponse<StudentDto>.Ok(user.ToDto(), "Student updated");
     }
 }
 
