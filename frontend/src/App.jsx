@@ -65,7 +65,7 @@ function App() {
   const [token, setToken] = useState('');
   const [refreshToken, setRefreshToken] = useState('');
 
-  const [loginForm, setLoginForm] = useState({ email: 'admin@attendance.local', password: 'Admin@123' });
+  const [loginForm, setLoginForm] = useState({ email: '', password: '' });
   const [registerForm, setRegisterForm] = useState({ userName: '', email: '', password: '', role: 'Student' });
 
   const [courses, setCourses] = useState([]);
