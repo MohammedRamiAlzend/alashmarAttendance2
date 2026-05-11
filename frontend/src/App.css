@@ -14,6 +14,10 @@ body {
   padding: 20px;
 }
 
+.header {
+  margin-bottom: 16px;
+}
+
 section {
   border: 1px solid #1f2937;
   border-radius: 8px;
@@ -23,7 +27,8 @@ section {
 }
 
 h1,
-h2 {
+h2,
+h3 {
   margin-top: 0;
 }
 
@@ -32,6 +37,12 @@ h2 {
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 8px;
   margin-bottom: 10px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 input,
@@ -53,7 +64,13 @@ ul {
   padding-left: 20px;
 }
 
+.status {
+  color: #67e8f9;
+  margin: 6px 0;
+}
+
 .message {
   color: #93c5fd;
   word-break: break-word;
+  margin: 6px 0;
 }
